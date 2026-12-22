@@ -304,6 +304,13 @@ class GzipSitemapTest(unittest.TestCase):
             botview._decode_body("Hi".encode("utf-16"),
                                  "text/html; charset=utf-8"),
             "Hi")
+        # A UTF-8 BOM is a signature, not content: it must be stripped
+        # like the utf-16 one above, not kept as a leading "\ufeff"
+        # (which made audit() reject a BOM'd llms.txt as heading-less).
+        self.assertEqual(
+            botview._decode_body(b"\xef\xbb\xbf# Site",
+                                 "text/plain; charset=utf-8"),
+            "# Site")
 
     def test_fetch_decodes_with_curl_content_type(self):
         body = "<title>Café — déjà vu</title>".encode("cp1252")
