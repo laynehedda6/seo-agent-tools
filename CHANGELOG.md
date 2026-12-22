@@ -77,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial project README (2026-11-26).
 
 ### Fixed
+- BotView now strips a UTF-8 byte-order mark when decoding fetched bodies (as it already did for UTF-16/32): an llms.txt saved with a BOM kept a leading `\ufeff`, failed the heading check, and lost its 22 points despite being present and valid (2026-12-21).
 - The Technical check now parses the `X-Robots-Tag` header instead of
   substring-matching it for "noindex"/"nofollow": `X-Robots-Tag: none`
   (noindex, nofollow, as in the robots meta) passed as indexable, while

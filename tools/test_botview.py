@@ -728,6 +728,23 @@ class CheckPageTest(unittest.TestCase):
         self.assertEqual(by_name["llms.txt present & valid"]["detail"],
                          "found")
 
+    def test_llms_txt_with_utf8_bom_is_valid(self):
+        # An llms.txt saved with a UTF-8 BOM (common from Windows
+        # editors) is present and valid; the BOM is a signature, not
+        # content before the heading. The stub returns what fetch()
+        # returns for those bytes, i.e. _decode_body's output — which
+        # used to keep the BOM as "\ufeff", so the heading check
+        # failed and the site lost 22 points (78/100).
+        llms = botview._decode_body(
+            b"\xef\xbb\xbf" + LLMS_TXT.encode(),
+            "text/plain; charset=utf-8")
+        self.stub(_audit_fixture(llms=(200, llms)))
+        r = botview.audit("https://example.com")
+        self.assertEqual(r["score"], 100)
+        by_name = {c["check"]: c for c in r["checks"]}
+        self.assertTrue(by_name["llms.txt present & valid"]["ok"])
+        self.assertTrue(by_name["llms.txt links to key pages"]["ok"])
+
     def test_llms_txt_needs_at_least_three_links(self):
         self.stub(_audit_fixture(llms=(200, LLMS_TXT_FEW_LINKS)))
         r = botview.audit("https://example.com")

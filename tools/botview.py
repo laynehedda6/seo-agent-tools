@@ -127,7 +127,13 @@ def _decode_body(raw, content_type=None):
                 raw, MAX_BODY_BYTES)
         except zlib.error:
             return ""
-    for bom, codec in ((codecs.BOM_UTF8, "utf-8"),
+    # "utf-8-sig", not "utf-8": the plain utf-8 codec keeps the BOM as
+    # a leading "\ufeff" character, while the utf-16/utf-32 codecs
+    # below strip theirs. The stray character is not content — left
+    # in, an llms.txt saved with a UTF-8 BOM (common from Windows
+    # editors) failed audit()'s startswith("#") heading check and
+    # lost its 22 points despite being present and valid.
+    for bom, codec in ((codecs.BOM_UTF8, "utf-8-sig"),
                        (codecs.BOM_UTF32_LE, "utf-32"),
                        (codecs.BOM_UTF32_BE, "utf-32"),
                        (codecs.BOM_UTF16_LE, "utf-16"),
