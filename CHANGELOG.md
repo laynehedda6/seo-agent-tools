@@ -77,6 +77,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial project README (2026-11-26).
 
 ### Fixed
+- The Technical check now parses the `X-Robots-Tag` header instead of
+  substring-matching it for "noindex"/"nofollow": `X-Robots-Tag: none`
+  (noindex, nofollow, as in the robots meta) passed as indexable, while
+  `googlebot-news: noindex` — scoped to Google News alone — failed the
+  page for every engine. Directives are now read with their crawler
+  scope (`googlebot:`/`bingbot:` fail naming the engine, another
+  crawler's scope does not), value directives such as
+  `max-snippet: 20` are not mistaken for a scope, and the canonical
+  target check reads the header the same way (2026-12-20).
 - README and CONTRIBUTING test counts corrected from 251 to 415, matching the suite on current main (fixes #168) (2026-12-21).
 - The Sitemap check now tries each `Sitemap:` line declared in robots.txt in order until one answers, instead of only the first: a stale first declaration (404) hid a healthy second sitemap and the check reported no sitemap at all. Relative declared values resolve against the origin, duplicates are tried once, and when none of the declared sitemaps can be fetched the detail says how many were tried (#300, fixes #236) (2026-12-17).
 - The SSRF guard's `isPrivateIp()` now also blocks special-use IPv6 ranges that could previously pass as public targets: deprecated site-local `fec0::/10`, Teredo `2001::/32` and 6to4 `2002::/16` (both embed an IPv4 address), benchmarking `2001:2::/48` and discard-only `100::/64` (#306, fixes #220) (2026-12-17).
