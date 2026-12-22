@@ -1152,6 +1152,64 @@ function noindexDetail(d: RobotsMetaDirective): string {
   return `${label}: “${d.content}”${none} — this page asks ${d.engine} NOT to index it.`;
 }
 
+interface XRobotsTagDirective {
+  /** The crawler the directive is scoped to (`googlebot: noindex`), or null when it applies to all. */
+  agent: string | null;
+  directive: string;
+}
+
+// X-Robots-Tag directives that carry a value after a colon, so the name
+// before the colon is the directive, not a crawler scope:
+// `max-snippet: 20, noindex` scopes nothing to a bot called "max-snippet".
+const X_ROBOTS_VALUE_DIRECTIVES = new Set([
+  "max-snippet",
+  "max-image-preview",
+  "max-video-preview",
+  "unavailable_after",
+]);
+
+/**
+ * The directives in an X-Robots-Tag header value, each with the crawler it
+ * is scoped to. The header is the HTTP twin of the robots meta, with the
+ * same `none` meaning noindex+nofollow, plus an optional crawler prefix
+ * (`googlebot: noindex, nofollow` — the scope covers the directives that
+ * follow it). It used to be substring-matched for "noindex"/"nofollow", so
+ * `X-Robots-Tag: none` passed as indexable while
+ * `googlebot-news: noindex`, which binds only Google News, failed the page
+ * for every engine.
+ */
+function xRobotsTagDirectives(value: string | null): XRobotsTagDirective[] {
+  const found: XRobotsTagDirective[] = [];
+  let agent: string | null = null;
+  for (const rawPart of (value ?? "").split(",")) {
+    let part = rawPart.trim().toLowerCase();
+    if (!part) continue;
+    const scoped = part.match(/^([a-z][a-z0-9_-]*)\s*:\s*(.*)$/);
+    if (scoped && !X_ROBOTS_VALUE_DIRECTIVES.has(scoped[1])) {
+      agent = scoped[1];
+      part = scoped[2].trim();
+      if (!part) continue;
+    }
+    const directive = part.split(/[\s:]+/)[0];
+    if (/^[a-z][a-z0-9_-]*$/.test(directive)) found.push({ agent, directive });
+  }
+  return found;
+}
+
+/** Engines this tool reports on, as an X-Robots-Tag scope names them; null is every engine. */
+const X_ROBOTS_ENGINES: Record<string, string> = { googlebot: "Google", bingbot: "Bing" };
+
+function xRobotsApplies(d: XRobotsTagDirective): boolean {
+  return d.agent === null || d.agent in X_ROBOTS_ENGINES;
+}
+
+/** Whether an X-Robots-Tag value asks a reported engine (or all of them) not to index. */
+function xRobotsTagBlocksIndexing(value: string | null): boolean {
+  return xRobotsTagDirectives(value).some(
+    (d) => xRobotsApplies(d) && (d.directive === "noindex" || d.directive === "none"),
+  );
+}
+
 /**
  * The character encoding the page declares in its markup: `<meta charset>`
  * first, else `<meta http-equiv="Content-Type" content="…; charset=…">`.
@@ -1710,7 +1768,7 @@ async function analyzeTechnical(url: string, page: FetchResult): Promise<SeoTool
       const target = canonicalUrl ? await fetchSafeOrNull(canonicalUrl) : null;
       const targetNoindex = target
         ? robotsMetaDirectives(target.body).some((d) => d.noindex) ||
-          /noindex/i.test(target.headers.get("x-robots-tag") ?? "")
+          xRobotsTagBlocksIndexing(target.headers.get("x-robots-tag"))
         : false;
       // fetchSafe follows redirects, so a canonical that 301s to the
       // real URL still ends at a 200 — but Google says a canonical
@@ -1768,14 +1826,40 @@ async function analyzeTechnical(url: string, page: FetchResult): Promise<SeoTool
   // X-Robots-Tag is the HTTP-header twin of the robots meta tag and
   // overrides it; a header set by a CDN/host can noindex a page whose
   // HTML looks perfectly indexable (competitor-study gap, 2026-11-30).
-  const xRobots = (page.headers.get("x-robots-tag") ?? "").toLowerCase();
+  // Directives are parsed, not substring-matched: `none` blocks indexing
+  // like the meta, and a directive scoped to another crawler
+  // (`googlebot-news: noindex`) binds only that crawler.
+  const xRobots = page.headers.get("x-robots-tag") ?? "";
+  const xDirectives = xRobotsTagDirectives(xRobots);
+  const xNoindex = xDirectives.filter(
+    (d) => xRobotsApplies(d) && (d.directive === "noindex" || d.directive === "none"),
+  );
+  const xNofollow = xDirectives.filter(
+    (d) => xRobotsApplies(d) && (d.directive === "nofollow" || d.directive === "none"),
+  );
+  const xOtherAgents = [
+    ...new Set(
+      xDirectives
+        .filter((d) => !xRobotsApplies(d) && ["noindex", "nofollow", "none"].includes(d.directive))
+        .map((d) => d.agent),
+    ),
+  ];
+  const xEngines = [
+    ...new Set(xNoindex.map((d) => (d.agent === null ? "search engines" : X_ROBOTS_ENGINES[d.agent]))),
+  ];
   checks.push(
     mk(
       "X-Robots-Tag header",
-      /noindex/.test(xRobots) ? "fail" : /nofollow/.test(xRobots) ? "warn" : "pass",
-      xRobots
-        ? `X-Robots-Tag: “${xRobots}”${/noindex/.test(xRobots) ? " — the HTTP header tells search engines NOT to index this page, whatever the HTML says." : ""}`
-        : "No X-Robots-Tag header — no header-level indexing restrictions.",
+      xNoindex.length > 0 ? "fail" : xNofollow.length > 0 ? "warn" : "pass",
+      !xRobots
+        ? "No X-Robots-Tag header — no header-level indexing restrictions."
+        : xNoindex.length > 0
+          ? `X-Robots-Tag: “${xRobots}”${xNoindex.some((d) => d.directive === "none") ? " (“none” means noindex, nofollow)" : ""} — the HTTP header tells ${xEngines.join(" and ")} NOT to index this page, whatever the HTML says.`
+          : xNofollow.length > 0
+            ? `X-Robots-Tag: “${xRobots}” — the HTTP header tells crawlers not to follow this page's links.`
+            : xOtherAgents.length > 0
+              ? `X-Robots-Tag: “${xRobots}” — its indexing directives are scoped to ${xOtherAgents.join(", ")}, so they do not block Google, Bing or other search engines.`
+              : `X-Robots-Tag: “${xRobots}”`,
       2,
     ),
   );

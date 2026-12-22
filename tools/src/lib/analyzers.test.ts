@@ -790,6 +790,76 @@ describe("robots meta: none and crawler-specific metas (#228)", () => {
   });
 });
 
+describe("X-Robots-Tag header: none and crawler-scoped directives", () => {
+  const page = `<html><head><title>T</title></head><body><h1>Hi</h1></body></html>`;
+  const headerCheck = async (value: string) => {
+    const restore = installFetchStub(
+      goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body: page, headers: { "x-robots-tag": value } } }),
+    );
+    try {
+      const result = await runSeoCheck("technical", { url: `${ORIGIN}/` });
+      return result.checks.find((c) => c.label === "X-Robots-Tag header");
+    } finally {
+      restore();
+    }
+  };
+
+  it("fails `none`, like the robots meta, naming what it means", async () => {
+    for (const value of ["none", "googlebot: none"]) {
+      const check = await headerCheck(value);
+      assert.equal(check?.status, "fail", value);
+      assert.match(check?.detail ?? "", /“none” means noindex, nofollow/);
+    }
+    assert.match((await headerCheck("googlebot: none"))?.detail ?? "", /tells Google NOT to index/);
+  });
+
+  it("fails a googlebot/bingbot-scoped noindex, naming the engine", async () => {
+    assert.equal((await headerCheck("bingbot: noindex"))?.status, "fail");
+    assert.match((await headerCheck("bingbot: noindex"))?.detail ?? "", /tells Bing NOT to index/);
+    // The scope covers the directives that follow it.
+    assert.equal((await headerCheck("googlebot: nofollow, noindex"))?.status, "fail");
+  });
+
+  it("passes directives scoped to another crawler, and lookalike words", async () => {
+    for (const value of ["googlebot-news: noindex", "otherbot: nofollow", "nonetheless", "x-noindex"]) {
+      assert.equal((await headerCheck(value))?.status, "pass", value);
+    }
+    assert.match(
+      (await headerCheck("googlebot-news: noindex"))?.detail ?? "",
+      /scoped to googlebot-news, so they do not block Google, Bing/,
+    );
+  });
+
+  it("warns on nofollow and reads a value directive as no crawler scope", async () => {
+    assert.equal((await headerCheck("nofollow"))?.status, "warn");
+    assert.equal((await headerCheck("googlebot: nofollow"))?.status, "warn");
+    // `max-snippet: 20` is a directive with a value, not a bot scope, so
+    // the noindex after it still applies to every engine.
+    assert.equal((await headerCheck("max-snippet: 20, noindex"))?.status, "fail");
+    assert.equal((await headerCheck("index, follow, max-snippet:-1"))?.status, "pass");
+  });
+
+  it("reads the canonical target's header the same way", async () => {
+    const canonicalPage = `<html><head><title>T</title><link rel="canonical" href="${ORIGIN}/other"></head><body><h1>Hi</h1></body></html>`;
+    const targetCheck = async (value: string) => {
+      const restore = installFetchStub(
+        goodPageRoutes({
+          [`${ORIGIN}/`]: { status: 200, body: canonicalPage },
+          [`${ORIGIN}/other`]: { status: 200, body: page, headers: { "x-robots-tag": value } },
+        }),
+      );
+      try {
+        const result = await runSeoCheck("technical", { url: `${ORIGIN}/` });
+        return checkStatus(result, "Canonical target valid");
+      } finally {
+        restore();
+      }
+    };
+    assert.equal(await targetCheck("none"), "fail");
+    assert.equal(await targetCheck("googlebot-news: noindex"), "pass");
+  });
+});
+
 describe("meta-tags analyzer", () => {
   it("scores 100 when every tag is present", async (t) => {
     const restore = installFetchStub(goodPageRoutes());
