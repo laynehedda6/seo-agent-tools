@@ -77,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial project README (2026-11-26).
 
 ### Fixed
+- The Images check now audits the real file behind a lazy-load placeholder: when an `<img>` carries a placeholder `src` (a data-URI, or a `placeholder`/`blank`/`1x1`/`spacer` file) with the actual URL in `data-src` (or `data-srcset`/`srcset`), `collectImages()` previously sampled the tiny placeholder, so a 2 MB hero passed the file-weight and modern-format checks. The `data-src` file is now sampled and judged instead, the item is labelled as a placeholder with the data-src audited, and the lazy-loading check names the pattern (#287, fixes #238) (2026-12-21).
 - BotView now strips a UTF-8 byte-order mark when decoding fetched bodies (as it already did for UTF-16/32): an llms.txt saved with a BOM kept a leading `\ufeff`, failed the heading check, and lost its 22 points despite being present and valid (2026-12-21).
 - The Technical check now parses the `X-Robots-Tag` header instead of
   substring-matching it for "noindex"/"nofollow": `X-Robots-Tag: none`
