@@ -3034,7 +3034,11 @@ export function collectLinks(html: string, finalUrl: string): LinkInfo[] {
  * <template> is not a target a visitor can land on. A bare `#` and `#top`
  * always resolve (top of the page), and fragments are percent-decoded
  * before matching, as browsers do; id matching itself is case-sensitive.
- * Fragments on other pages are left to that page's own audit.
+ * Fragments on other pages are left to that page's own audit. A same-page
+ * URL written with the www/apex alias or the other scheme still names this
+ * page — the same alias rule collectLinks() uses for internal links
+ * (#245) — so its fragment is checked here too; another subdomain or a
+ * non-default port is a different page.
  */
 export function findBrokenFragmentLinks(html: string, finalUrl: string): string[] {
   const renderedHtml = stripNonRenderedBlocks(html);
@@ -3048,7 +3052,6 @@ export function findBrokenFragmentLinks(html: string, finalUrl: string): string[
     }
   }
   const page = new URL(finalUrl);
-  page.hash = "";
   const broken: string[] = [];
   const seen = new Set<string>();
   for (const tag of allTags(renderedHtml, "a")) {
@@ -3062,8 +3065,11 @@ export function findBrokenFragmentLinks(html: string, finalUrl: string): string[
     }
     if (!/^https?:$/.test(u.protocol) || !u.hash) continue;
     const raw = u.hash.slice(1);
-    u.hash = "";
-    if (u.toString() !== page.toString()) continue;
+    // Same page = same site (www/apex alias, either scheme, same port)
+    // and the same path and query; an exact string compare let a dead
+    // anchor written as https://www.example.com/guide#pricing slip past
+    // the audit of https://example.com/guide.
+    if (!isSameSite(u, page) || u.pathname !== page.pathname || u.search !== page.search) continue;
     let fragment = raw;
     try {
       fragment = decodeURIComponent(raw);

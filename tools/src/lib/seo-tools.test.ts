@@ -427,6 +427,20 @@ describe("collectLinks", () => {
     assert.deepEqual(findBrokenFragmentLinks(html, `${ORIGIN}/guide`), ["#alsomissing"]);
   });
 
+  it("checks same-page fragments written with the www/http alias", () => {
+    // collectLinks() already treats the www/apex and http/https forms as
+    // this site (#245); the fragment check compared URL strings exactly,
+    // so a dead anchor written with either alias was never reported.
+    const html = `<a href="https://www.example.com/guide#pricing">Pricing</a>
+      <a href="http://example.com/guide#faq">FAQ</a>
+      <a href="http://www.example.com./guide#team">Team</a>
+      <a href="https://blog.example.com/guide#other">Other subdomain</a>
+      <a href="https://www.example.com/other#missing">Other page</a>
+      <a href="https://example.com:8443/guide#port">Other port</a>
+      <h2 id="team">Team</h2>`;
+    assert.deepEqual(findBrokenFragmentLinks(html, `${ORIGIN}/guide`), ["#pricing", "#faq"]);
+  });
+
   it("does not read data-href/data-rel as href/rel", () => {
     const html = `<a data-href="https://example.org/" data-rel="nofollow" href="/real">Real</a>`;
     const links = collectLinks(html, `${ORIGIN}/`);
