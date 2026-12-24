@@ -1093,7 +1093,10 @@ function allTags(html: string, name: string): string[] {
 
 function tagContents(html: string, name: string): string[] {
   const out: string[] = [];
-  const re = new RegExp(`<${name}(?=[\\s/>])${TAG_ATTRS}>([\\s\\S]*?)</${name}>`, "gi");
+  // An end tag may carry whitespace before its ">" (</title >, </h1\n> is
+  // valid HTML); requiring the exact "</name>" dropped such titles and
+  // headings entirely, as collectHeadings()/collectLinks() below also did.
+  const re = new RegExp(`<${name}(?=[\\s/>])${TAG_ATTRS}>([\\s\\S]*?)</${name}\\s*>`, "gi");
   let m: RegExpExecArray | null;
   while ((m = re.exec(html))) out.push(stripTags(m[1]));
   return out;
@@ -1382,7 +1385,7 @@ export function collectImages(html: string, base: string): ImgInfo[] {
   // Walk <picture> blocks and standalone <img> tags in document order so a
   // picture's <source> candidates are credited to the <img> inside it,
   // while alt/dimensions/lazy keep reading from that <img> as before.
-  const re = /<picture(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>[\s\S]*?<\/picture>|<img(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>/gi;
+  const re = /<picture(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>[\s\S]*?<\/picture\s*>|<img(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>/gi;
   const renderedHtml = stripNonRenderedBlocks(html);
   let m: RegExpExecArray | null;
   while ((m = re.exec(renderedHtml))) {
@@ -2999,7 +3002,7 @@ function linkAnchorText(tag: string, inner: string): string {
 export function collectLinks(html: string, finalUrl: string): LinkInfo[] {
   const out: LinkInfo[] = [];
   const pageUrl = new URL(finalUrl);
-  const re = /<a(?=[\s/>])((?:[^>"']+|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/a>/gi;
+  const re = /<a(?=[\s/>])((?:[^>"']+|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/a\s*>/gi;
   const renderedHtml = stripNonRenderedBlocks(html);
   let m: RegExpExecArray | null;
   while ((m = re.exec(renderedHtml))) {
@@ -3810,7 +3813,7 @@ function headingText(tag: string, inner: string): string {
 export function collectHeadings(html: string): HeadingInfo[] {
   const headingHtml = stripNonRenderedBlocks(html);
   const out: HeadingInfo[] = [];
-  const re = /<h([1-6])(?=[\s/>])((?:[^>"']+|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/h\1>/gi;
+  const re = /<h([1-6])(?=[\s/>])((?:[^>"']+|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/h\1\s*>/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(headingHtml))) {
     out.push({ level: Number(m[1]), text: headingText(`<h${m[1]}${m[2]}>`, m[3]) });
@@ -4284,7 +4287,7 @@ async function analyzeReadability(url: string, page: FetchResult): Promise<SeoTo
 /* ---------------- 16. SERP preview ---------------- */
 
 export function extractTitle(html: string): string | null {
-  const m = stripNonRenderedBlocks(html).match(/<title(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>([\s\S]*?)<\/title>/i);
+  const m = stripNonRenderedBlocks(html).match(/<title(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>([\s\S]*?)<\/title\s*>/i);
   return m ? stripTags(m[1]).replace(/\s+/g, " ").trim() || null : null;
 }
 
