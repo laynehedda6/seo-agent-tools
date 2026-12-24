@@ -22,6 +22,7 @@ import {
   collectImages,
   collectLinks,
   extractMetaDescription,
+  extractTitle,
   findBrokenFragmentLinks,
   isPrivateIp,
   normalizeUrl,
@@ -439,6 +440,23 @@ describe("collectLinks", () => {
       <a href="https://example.com:8443/guide#port">Other port</a>
       <h2 id="team">Team</h2>`;
     assert.deepEqual(findBrokenFragmentLinks(html, `${ORIGIN}/guide`), ["#pricing", "#faq"]);
+  });
+
+  it("reads elements whose end tag carries whitespace before >", () => {
+    // </title >, </h1\n>, </a > and </picture > are valid HTML end tags;
+    // requiring the exact "</name>" dropped the title, headings and link
+    // entirely and lost the picture's WebP <source> candidate.
+    const html = `<title>My Page</title ><h1>Main heading</h1 ><h2>Section</h2\n>
+      <a href="/pricing">Pricing</a >
+      <picture><source srcset="/hero.webp" type="image/webp"><img src="/hero.jpg" alt="Hero"></picture >`;
+    assert.equal(extractTitle(html), "My Page");
+    assert.deepEqual(collectHeadings(html), [
+      { level: 1, text: "Main heading" },
+      { level: 2, text: "Section" },
+    ]);
+    const links = collectLinks(html, `${ORIGIN}/`);
+    assert.deepEqual(links.map((l) => [l.href, l.anchor]), [[`${ORIGIN}/pricing`, "Pricing"]]);
+    assert.equal(collectImages(html, `${ORIGIN}/`)[0].format, "webp");
   });
 
   it("does not read data-href/data-rel as href/rel", () => {
