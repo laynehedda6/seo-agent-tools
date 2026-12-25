@@ -167,6 +167,17 @@ describe("detectNonEnglishText", () => {
     );
     assert.equal(extractPageLanguage('<meta name="language" data-content="id" content="en">'), "en");
   });
+
+  it("ignores a language declared in a comment, <template> or script string", () => {
+    assert.equal(extractPageLanguage('<!-- <html lang="fr"> --><html lang="en">'), "en");
+    assert.equal(
+      extractPageLanguage(
+        '<template><meta name="language" content="fr"></template><meta name="language" content="en">',
+      ),
+      "en",
+    );
+    assert.equal(extractPageLanguage('<!-- <meta name="language" content="fr"> --><p>x</p>'), null);
+  });
 });
 
 describe("countSyllables", () => {
