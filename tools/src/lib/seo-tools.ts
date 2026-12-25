@@ -2568,7 +2568,9 @@ async function analyzeMetaTags(url: string, page: FetchResult): Promise<SeoToolR
   add("Viewport", getMeta(html, "viewport"));
   add("Charset", declaredCharset(html)?.charset ?? null);
   add("Favicon", getFavicon(html), 1, "warn");
-  const langTag = html.match(/<html(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>/i)?.[0];
+  // Rendered markup only: a commented-out or <template> <html lang> is
+  // not the page's language (see extractPageLanguage).
+  const langTag = stripNonRenderedBlocks(html).match(/<html(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>/i)?.[0];
   const lang = langTag ? attr(langTag, "lang") : null;
   add("Language (html lang)", lang, 1, "warn");
   const fails = failCount(checks);
@@ -4035,7 +4037,12 @@ export function detectNonEnglishText(text: string, lang?: string | null): boolea
 }
 
 export function extractPageLanguage(html: string): string | null {
-  const htmlTag = html.match(/<html(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>/i)?.[0];
+  // Scan rendered markup only, like the title/meta/charset helpers: a
+  // commented-out, <template> or script-string <html lang="fr"> (or
+  // language meta) is not the page's language, but the raw scan read it
+  // first and calibrated readability for the wrong language.
+  const renderedHtml = stripNonRenderedBlocks(html);
+  const htmlTag = renderedHtml.match(/<html(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>/i)?.[0];
   const exactAttr = (tag: string, name: string): string | null => {
     const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
     return m ? m[1] ?? m[2] ?? m[3] ?? null : null;
@@ -4044,7 +4051,7 @@ export function extractPageLanguage(html: string): string | null {
   if (lang) return lang;
   const metaRe = /<meta(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>/gi;
   let m: RegExpExecArray | null;
-  while ((m = metaRe.exec(html))) {
+  while ((m = metaRe.exec(renderedHtml))) {
     const name = (attr(m[0], "name") ?? attr(m[0], "http-equiv") ?? "").toLowerCase();
     if (name === "language" || name === "content-language") {
       return attr(m[0], "content");
