@@ -395,6 +395,24 @@ describe("collectLinks", () => {
     );
   });
 
+  it("does not read attribute-looking text inside an earlier quoted value", () => {
+    // attr() scanned the raw tag, so the href=/fake inside the title
+    // value matched before the real href attribute.
+    const links = collectLinks(
+      `<a title=" href=/fake " href="/real">Real</a>`,
+      `${ORIGIN}/`,
+    );
+    assert.deepEqual(
+      links.map((l) => l.href),
+      [`${ORIGIN}/real`],
+    );
+    const images = collectImages(
+      `<img alt=" src=/placeholder.jpg " src="/hero.jpg">`,
+    );
+    assert.equal(images.length, 1);
+    assert.equal(images[0].src, "/hero.jpg");
+  });
+
   it("resolves relative hrefs against the final URL", () => {
     const html = `<a href="sibling">Sibling</a><a href="../up">Up</a>`;
     const links = collectLinks(html, `${ORIGIN}/dir/page`);
