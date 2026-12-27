@@ -1076,12 +1076,16 @@ function decodeAttrEntities(value: string): string {
 }
 
 function attr(tag: string, name: string): string | null {
-  // Exact attribute names only: require whitespace before the name so
-  // data-src/data-alt/data-href are not read as src/alt/href (a hyphen is
-  // a non-word character, so \b would match inside data-* names). Asking
-  // for "data-src" itself still works — the full name follows whitespace.
-  const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
-  return m ? decodeAttrEntities(m[1] ?? m[2] ?? m[3] ?? "") : null;
+  // Read the attributes one at a time (parseTagAttributes), never by
+  // scanning the raw tag text: a regex over the whole tag matches
+  // attribute-looking text inside an earlier quoted value first, so
+  // <a title=" href=/fake " href="/real"> reported /fake, and an
+  // <img alt=" src=/placeholder.jpg " src="/hero.jpg"> audited the
+  // placeholder. Exact names only, so data-src/data-alt/data-href are
+  // not read as src/alt/href; asking for "data-src" itself still
+  // works. A valueless attribute (<img alt>) stays null, as before.
+  const value = parseTagAttributes(tag).get(name.toLowerCase());
+  return value == null ? null : decodeAttrEntities(value);
 }
 
 // A tag name must end at whitespace, "/" or ">": a hyphen is a non-word
@@ -1235,18 +1239,26 @@ function declaredCharset(html: string): { charset: string; via: "meta charset" |
 
 /**
  * A tag's attributes by lowercase name, read one attribute at a time so text
- * inside a quoted value is never taken for another attribute: attr() would
- * read the `charset=UTF-8"` inside `content="text/html; charset=UTF-8"` as a
- * charset attribute. The first occurrence of a name wins, as in HTML.
+ * inside a quoted value is never taken for another attribute: scanning the
+ * raw tag would read the `charset=UTF-8"` inside
+ * `content="text/html; charset=UTF-8"` as a charset attribute. The first
+ * occurrence of a name wins, as in HTML. A valueless attribute maps to
+ * null, so callers can tell `<img alt>` from `<img alt="">`.
  */
-function tagAttributes(tag: string): Map<string, string> {
-  const out = new Map<string, string>();
+function parseTagAttributes(tag: string): Map<string, string | null> {
+  const out = new Map<string, string | null>();
   const body = tag.replace(/^<[^\s>\/]+/, "").replace(/\/?>$/, "");
   for (const m of body.matchAll(/([^\s"'=<>\/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) {
     const name = m[1].toLowerCase();
-    if (!out.has(name)) out.set(name, m[2] ?? m[3] ?? m[4] ?? "");
+    if (!out.has(name)) out.set(name, m[2] ?? m[3] ?? m[4] ?? null);
   }
   return out;
+}
+
+function tagAttributes(tag: string): Map<string, string> {
+  return new Map(
+    [...parseTagAttributes(tag)].map(([name, value]) => [name, value ?? ""]),
+  );
 }
 
 /**
