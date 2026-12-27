@@ -408,9 +408,10 @@ describe("collectLinks", () => {
     );
     const images = collectImages(
       `<img alt=" src=/placeholder.jpg " src="/hero.jpg">`,
+      `${ORIGIN}/`,
     );
     assert.equal(images.length, 1);
-    assert.equal(images[0].src, "/hero.jpg");
+    assert.equal(images[0].src, `${ORIGIN}/hero.jpg`);
   });
 
   it("resolves relative hrefs against the final URL", () => {
