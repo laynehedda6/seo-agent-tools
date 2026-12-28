@@ -3810,7 +3810,64 @@ export interface HeadingInfo {
 }
 
 function stripNonRenderedBlocks(html: string): string {
-  return html.replace(/<!--[\s\S]*?-->|<(script|style|noscript|template|svg)(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>[\s\S]*?<\/\1\s*>/gi, " ");
+  // One left-to-right pass, so whichever block starts first wins: a
+  // "<template>" inside a comment or a script string is not a block, and
+  // a "<!--" inside a script does not start a comment. <template> and
+  // <svg> nest (web-component templates, icon sprites), so their end is
+  // found by counting depth — a non-greedy scan to the first closing tag
+  // left everything between the inner and outer close in the rendered
+  // markup, where inert headings, links and text were audited as real.
+  // A block with no closing tag runs to end of file, as a browser reads
+  // it; a self-closing <svg/> is an empty graphic, not an open block.
+  const openRe = /<!--|<(script|style|noscript|template|svg)(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>/gi;
+  let out = "";
+  let pos = 0;
+  let m: RegExpExecArray | null;
+  while ((m = openRe.exec(html))) {
+    out += html.slice(pos, m.index) + " ";
+    pos = html.length;
+    if (m[1] === undefined) {
+      // Comment. "<!-->" and "<!--->" are complete (abruptly closed)
+      // comments, and "--!>" also ends one; none of them swallows the
+      // rest of the page.
+      if (html.startsWith("<!-->", m.index)) pos = m.index + 5;
+      else if (html.startsWith("<!--->", m.index)) pos = m.index + 6;
+      else {
+        const endRe = /--!?>/g;
+        endRe.lastIndex = openRe.lastIndex;
+        if (endRe.exec(html)) pos = endRe.lastIndex;
+      }
+    } else {
+      const name = m[1].toLowerCase();
+      if (name === "svg" && m[0].endsWith("/>")) {
+        pos = openRe.lastIndex;
+      } else if (name === "template" || name === "svg") {
+        const tagRe = new RegExp(
+          `<${name}(?=[\\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>|</${name}\\s*>`,
+          "gi",
+        );
+        tagRe.lastIndex = openRe.lastIndex;
+        let depth = 1;
+        let t: RegExpExecArray | null;
+        while ((t = tagRe.exec(html))) {
+          if (t[0][1] === "/") {
+            if (--depth === 0) {
+              pos = tagRe.lastIndex;
+              break;
+            }
+          } else if (!(name === "svg" && t[0].endsWith("/>"))) {
+            depth++;
+          }
+        }
+      } else {
+        const closeRe = new RegExp(`</${name}\\s*>`, "gi");
+        closeRe.lastIndex = openRe.lastIndex;
+        if (closeRe.exec(html)) pos = closeRe.lastIndex;
+      }
+    }
+    openRe.lastIndex = pos;
+  }
+  return out + html.slice(pos);
 }
 
 /**
