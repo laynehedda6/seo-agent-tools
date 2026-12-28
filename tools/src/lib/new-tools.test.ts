@@ -71,6 +71,16 @@ describe("collectHeadings", () => {
       <h1>Real</h1>`;
     assert.deepEqual(collectHeadings(html), [{ level: 1, text: "Real" }]);
   });
+
+  it("ignores headings after a nested </template> or </svg> close", () => {
+    // <template> and <svg> nest, so the first closing tag ends only the
+    // inner block: a scan that stops there left "Still inert" and
+    // "Graphic label" in the rendered markup, audited as real headings.
+    const html = `<template><template><h1>Inner</h1></template><h1>Still inert</h1></template>
+      <svg><svg><text>icon</text></svg><h1>Graphic label</h1></svg>
+      <svg/><h1>Real</h1>`;
+    assert.deepEqual(collectHeadings(html), [{ level: 1, text: "Real" }]);
+  });
 });
 
 describe("extractVisibleText", () => {
@@ -111,6 +121,17 @@ describe("extractVisibleText", () => {
     assert.equal(extractVisibleText(`<!-- if a > b, rewrite this. --><p>Short text.</p>`), "Short text.");
     assert.equal(extractVisibleText(`<!-- don't ship this draft. Really. --><p>Short text.</p>`), "Short text.");
     assert.equal(extractVisibleText(`<p>One</p><!--\n <h2>multi</h2>\n line --><script>var s = "<!--";</script><p>two</p>`), "One two");
+  });
+
+  it("drops text after a nested </template> close, and an unclosed block to EOF", () => {
+    assert.equal(
+      extractVisibleText(
+        `<p>Before</p><template><div><template><p>inner</p></template><p>still inert draft text</p></div></template><p>After</p>`,
+      ),
+      "Before After",
+    );
+    assert.equal(extractVisibleText(`<p>Real</p><script>var draft = "not page copy";`), "Real");
+    assert.equal(extractVisibleText(`<!--> <p>After abrupt comment</p>`), "After abrupt comment");
   });
 
   it("gives readabilityStats only the rendered text (#212)", () => {
