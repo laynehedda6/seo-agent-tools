@@ -389,6 +389,25 @@ describe("extractTitle / extractMetaDescription", () => {
     assert.equal(extractTitle(`<!-- <title>Old</title> --><title>Real Page</title>`), "Real Page");
   });
 
+  it("skips a blank description so a real one after it is not hidden", () => {
+    // CMSs and SEO plugins routinely emit both an empty description and
+    // the real one; the first (empty) tag used to win and the page was
+    // reported as having no meta description at all.
+    for (const blank of [
+      `<meta name="description" content="">`,
+      `<meta name="description" content="   ">`,
+      `<meta name="description">`,
+    ]) {
+      assert.equal(
+        extractMetaDescription(`${blank}<meta name="description" content="Real summary.">`),
+        "Real summary.",
+        blank,
+      );
+      // A blank description on its own is still no description.
+      assert.equal(extractMetaDescription(blank), null, blank);
+    }
+  });
+
   it("ignores a meta description inside a <template> or a comment", () => {
     assert.equal(extractMetaDescription(`<template><meta name="description" content="inert"></template>`), null);
     assert.equal(extractMetaDescription(`<!-- <meta name="description" content="old"> -->`), null);
