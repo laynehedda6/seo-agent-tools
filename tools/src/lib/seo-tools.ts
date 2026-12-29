@@ -1114,7 +1114,16 @@ function getTitle(html: string): string | null {
 function getMeta(html: string, key: string, byProperty = false): string | null {
   for (const tag of allTags(stripNonRenderedBlocks(html), "meta")) {
     const k = byProperty ? attr(tag, "property") : attr(tag, "name");
-    if (k && k.toLowerCase() === key.toLowerCase()) return attr(tag, "content");
+    if (!k || k.toLowerCase() !== key.toLowerCase()) continue;
+    // A blank content is not a value: letting the first (empty) tag win
+    // hides a real one declared after it, as with an empty canonical
+    // (see getCanonicals). CMSs and SEO plugins routinely emit both, so
+    // `<meta name="description" content="">` ahead of the real
+    // description reported "No meta description found", a whitespace-only
+    // og:title passed as a title, and a blank robots meta ahead of
+    // `content="noindex"` reported the page as indexable.
+    const content = attr(tag, "content");
+    if (content !== null && content.trim() !== "") return content;
   }
   return null;
 }
@@ -4377,16 +4386,9 @@ export function extractTitle(html: string): string | null {
 }
 
 export function extractMetaDescription(html: string): string | null {
-  const re = /<meta(?=[\s/>])(?:[^>"']+|"[^"]*"|'[^']*')*>/gi;
-  const renderedHtml = stripNonRenderedBlocks(html);
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(renderedHtml))) {
-    if ((attr(m[0], "name") ?? "").toLowerCase() === "description") {
-      const content = attr(m[0], "content");
-      return content ? content.trim() || null : null;
-    }
-  }
-  return null;
+  // getMeta() already skips non-rendered blocks and blank contents, so a
+  // leading empty description no longer hides the real one after it.
+  return getMeta(html, "description")?.trim() || null;
 }
 
 /**
