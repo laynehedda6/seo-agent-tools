@@ -4685,12 +4685,21 @@ const HSTS_MIN_MAX_AGE = 31536000;
  * `max-age=0` actively disables HSTS and a short max-age leaves the
  * downgrade window open, yet both used to pass on presence alone.
  * Returns null when there is no header; the presence check covers that.
+ * A header received over plain HTTP is ignored entirely (RFC 6797
+ * §7.2), so even a two-year max-age served over HTTP protects nothing —
+ * and `max-age=0` over HTTP does not drop an existing policy either.
  */
 export function gradeStrictTransportSecurity(
   hsts: string | null,
   isHttps: boolean,
 ): SecurityHeaderGrade | null {
   if (!hsts) return null;
+  if (!isHttps) {
+    return {
+      status: "fail",
+      detail: `HSTS header served over plain HTTP (${hsts.slice(0, 60)}) — browsers ignore Strict-Transport-Security received over HTTP, so it gives no downgrade protection. Serve the page over HTTPS and send the header there.`,
+    };
+  }
   let maxAge: number | null = null;
   for (const part of hsts.split(";")) {
     const eq = part.indexOf("=");
@@ -4702,7 +4711,7 @@ export function gradeStrictTransportSecurity(
   }
   if (maxAge === null) {
     return {
-      status: isHttps ? "warn" : "fail",
+      status: "warn",
       detail: `HSTS set but with no valid max-age (${hsts.slice(0, 60)}) — browsers ignore the header, so first-visit downgrade is still possible.`,
     };
   }
