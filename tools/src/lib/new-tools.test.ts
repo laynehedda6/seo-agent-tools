@@ -23,6 +23,7 @@ import {
   extractTitle,
   extractVisibleText,
   gradeContentSecurityPolicy,
+  gradeStrictTransportSecurity,
   keywordIntentSignals,
   countKeyword,
   hasKeyword,
@@ -636,6 +637,29 @@ describe("collectSecurityHeaders", () => {
     assert.equal(byName.get("strict-transport-security"), "max-age=63072000");
     assert.equal(byName.get("x-content-type-options"), "nosniff");
     assert.equal(byName.get("content-security-policy"), null);
+  });
+});
+
+describe("gradeStrictTransportSecurity", () => {
+  it("fails an HSTS header served over plain HTTP, however strong its max-age", () => {
+    const strong = "max-age=63072000; includeSubDomains";
+    // Browsers ignore Strict-Transport-Security received over HTTP
+    // (RFC 6797 §7.2), so the same value that passes over HTTPS must
+    // not pass — or even warn as if partly effective — over HTTP.
+    assert.equal(gradeStrictTransportSecurity(strong, true)?.status, "pass");
+    const overHttp = gradeStrictTransportSecurity(strong, false);
+    assert.equal(overHttp?.status, "fail");
+    assert.match(overHttp?.detail ?? "", /ignore Strict-Transport-Security received over HTTP/);
+    assert.equal(gradeStrictTransportSecurity("max-age=300", false)?.status, "fail");
+  });
+
+  it("does not claim max-age=0 over HTTP disables an existing policy", () => {
+    // The header is ignored over HTTP, so it neither sets nor drops a
+    // policy; only the HTTPS form disables HSTS.
+    const overHttp = gradeStrictTransportSecurity("max-age=0", false);
+    assert.equal(overHttp?.status, "fail");
+    assert.doesNotMatch(overHttp?.detail ?? "", /disables/);
+    assert.match(gradeStrictTransportSecurity("max-age=0", true)?.detail ?? "", /disables/);
   });
 });
 
