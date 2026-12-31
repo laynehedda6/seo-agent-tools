@@ -12,6 +12,7 @@ import {
   keywordSlug,
   urlHasKeywordSlug,
   collectHeadings,
+  collectImages,
   collectSecurityHeaders,
   countSyllables,
   detectNonEnglishText,
@@ -771,5 +772,29 @@ describe("countKeyword / hasKeyword (#248)", () => {
     assert.equal(countKeyword("node.js or nodexjs", "node.js"), 1);
     assert.equal(countKeyword("Café menu; cafés", "café"), 1);
     assert.equal(countKeyword("anything", "   "), 0);
+  });
+});
+
+describe("collectImages — width/height dimensions", () => {
+  const hasDims = (attrs: string) =>
+    collectImages(`<img src="/hero.jpg" alt="Hero" ${attrs}>`, "https://example.com/")[0].hasDims;
+
+  it("does not count blank, zero or non-numeric dimensions as set", () => {
+    // CMS templates routinely emit the attributes without usable values;
+    // browsers ignore those, so no aspect-ratio box is reserved and the
+    // Images check must not credit them as CLS protection.
+    assert.equal(hasDims(`width="" height=""`), false);
+    assert.equal(hasDims(`width="  " height="630"`), false);
+    assert.equal(hasDims(`width="1200" height=""`), false);
+    assert.equal(hasDims(`width="0" height="0"`), false);
+    assert.equal(hasDims(`width="auto" height="auto"`), false);
+    assert.equal(hasDims(`width="1200"`), false);
+    assert.equal(hasDims(``), false);
+  });
+
+  it("still counts real dimensions, as a browser parses them", () => {
+    assert.equal(hasDims(`width="1200" height="630"`), true);
+    assert.equal(hasDims(`width=" 1200 " height="+630"`), true);
+    assert.equal(hasDims(`width="1200px" height="630px"`), true);
   });
 });

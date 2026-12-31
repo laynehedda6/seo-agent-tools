@@ -1401,6 +1401,21 @@ function isPlaceholderSrc(url: string): boolean {
   return /(^|[-_.])(placeholder|blank|spacer|transparent|pixel|1x1|dummy|empty|loading)([-_.]|$)/.test(name);
 }
 
+/**
+ * Whether a width/height attribute actually declares a dimension. The
+ * attributes only reserve an aspect-ratio box (the CLS protection the
+ * Images check credits) when they parse as a positive integer: a blank,
+ * zero or non-numeric value (`width=""`, `width="0"`, `width="auto"` —
+ * all common in CMS templates that emit the attributes without values)
+ * is ignored by browsers, yet mere presence used to count as dimensions
+ * set. Leading whitespace, a `+` sign and trailing junk such as `px`
+ * still parse, as they do in a browser.
+ */
+function isPositiveDimension(value: string | null): boolean {
+  const m = value?.match(/^\s*\+?(\d+)/);
+  return !!m && Number(m[1]) > 0;
+}
+
 export function collectImages(html: string, base: string): ImgInfo[] {
   const out: ImgInfo[] = [];
   // Walk <picture> blocks and standalone <img> tags in document order so a
@@ -1484,7 +1499,7 @@ export function collectImages(html: string, base: string): ImgInfo[] {
       format,
       // A placeholder swap defers the real file just like loading="lazy".
       lazy: lazyPlaceholder || (attr(tag, "loading") ?? "").toLowerCase() === "lazy",
-      hasDims: attr(tag, "width") !== null && attr(tag, "height") !== null,
+      hasDims: isPositiveDimension(attr(tag, "width")) && isPositiveDimension(attr(tag, "height")),
       lazyPlaceholder,
     });
   }
