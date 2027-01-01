@@ -1149,12 +1149,30 @@ interface RobotsMetaDirective {
  * noindex, nofollow). Only the generic robots meta used to be read, and only
  * for "noindex", so `content="none"` and `<meta name="googlebot"
  * content="noindex">` were reported as indexable (#228).
+ *
+ * Every tag with the same name counts, not just the first: a theme and an
+ * SEO plugin routinely each emit a robots meta, and search engines combine
+ * the directives across all of them, applying the most restrictive one —
+ * so `content="index, follow"` followed by a second `content="noindex"`
+ * deindexes the page, however the tags are ordered. Reading only the
+ * first tag (as getMeta() does for single-valued metas) reported such a
+ * page as indexable. Contents are combined into one entry per name, with
+ * exact repeats dropped so a duplicated tag is not listed twice; blank
+ * contents are skipped, as in getMeta().
  */
 function robotsMetaDirectives(html: string): RobotsMetaDirective[] {
+  const tags = allTags(stripNonRenderedBlocks(html), "meta");
   const found: RobotsMetaDirective[] = [];
   for (const { name, engine } of ROBOTS_META_NAMES) {
-    const content = getMeta(html, name);
-    if (content === null) continue;
+    const contents: string[] = [];
+    for (const tag of tags) {
+      if ((attr(tag, "name") ?? "").toLowerCase() !== name) continue;
+      const content = attr(tag, "content");
+      if (content === null || content.trim() === "") continue;
+      if (!contents.some((c) => c.toLowerCase() === content.toLowerCase())) contents.push(content);
+    }
+    if (contents.length === 0) continue;
+    const content = contents.join(", ");
     const tokens = content.toLowerCase().split(/[\s,]+/);
     found.push({ name, engine, content, noindex: tokens.includes("noindex") || tokens.includes("none") });
   }
@@ -1848,8 +1866,11 @@ async function analyzeTechnical(url: string, page: FetchResult): Promise<SeoTool
       1,
     ),
   );
-  const robotsMeta = (getMeta(html, "robots") ?? "").toLowerCase();
-  const noindexMetas = robotsMetaDirectives(html).filter((d) => d.noindex);
+  const robotsDirectives = robotsMetaDirectives(html);
+  // The combined content of every robots meta, as in robotsMetaDirectives:
+  // naming only the first tag would hide a second tag's directives.
+  const robotsMeta = (robotsDirectives.find((d) => d.name === "robots")?.content ?? "").toLowerCase();
+  const noindexMetas = robotsDirectives.filter((d) => d.noindex);
   checks.push(
     mk(
       "Robots meta",
@@ -2583,8 +2604,10 @@ async function analyzeMetaTags(url: string, page: FetchResult): Promise<SeoToolR
   add("Open Graph type", getMeta(html, "og:type", true), 1, "warn");
   const twitterCard = getMeta(html, "twitter:card");
   add("Twitter card", twitterCard, 1, "warn");
-  const robotsMeta = getMeta(html, "robots");
   const robotsDirectives = robotsMetaDirectives(html);
+  // The combined content of every robots meta, as in robotsMetaDirectives:
+  // naming only the first tag would hide a second tag's directives.
+  const robotsMeta = robotsDirectives.find((d) => d.name === "robots")?.content ?? null;
   const noindexMetas = robotsDirectives.filter((d) => d.noindex);
   checks.push(
     mk(
