@@ -781,12 +781,44 @@ describe("robots meta: none and crawler-specific metas (#228)", () => {
         assert.equal(checkStatus(await robotsCheck(tool, metas), "Robots meta"), "pass", metas);
       }
     });
+
+    it(`${tool}: a second robots meta's noindex is not hidden by the first tag`, async () => {
+      // A theme and an SEO plugin each emit a robots meta; search engines
+      // combine the directives and apply the most restrictive, so the
+      // verdict must not depend on which tag comes first.
+      for (const metas of [
+        `<meta name="robots" content="index, follow"><meta name="robots" content="noindex">`,
+        `<meta name="robots" content="noindex"><meta name="robots" content="index, follow">`,
+        `<meta name="robots" content="index, follow"><meta name="robots" content="none">`,
+      ]) {
+        assert.equal(checkStatus(await robotsCheck(tool, metas), "Robots meta"), "fail", metas);
+      }
+      const combined = await robotsCheck(tool, `<meta name="robots" content="index, follow"><meta name="robots" content="noindex">`);
+      assert.match(detail(combined), /Robots meta: “index, follow, noindex” — this page asks search engines NOT to index it\./);
+      const google = await robotsCheck(tool, `<meta name="googlebot" content="index"><meta name="googlebot" content="noindex">`);
+      assert.equal(checkStatus(google, "Robots meta"), "fail");
+      assert.match(detail(google), /googlebot meta: “index, noindex” — this page asks Google NOT to index it\./);
+      for (const metas of [
+        `<meta name="robots" content="index, follow"><meta name="robots" content="index, follow">`,
+        `<meta name="robots" content="index, follow"><meta name="robots" content="">`,
+        `<meta name="robots" content="index, follow"><!-- <meta name="robots" content="noindex"> -->`,
+      ]) {
+        assert.equal(checkStatus(await robotsCheck(tool, metas), "Robots meta"), "pass", metas);
+      }
+    });
   }
 
   it("metatags lists a crawler-specific meta in the table", async () => {
     const result = await runAnalyzer("metatags", makeFetchResult(page(`<meta name="googlebot" content="noindex">`)));
     assert.deepEqual(result.items?.find((i) => i.label === "googlebot meta"), { label: "googlebot meta", value: "noindex", status: "fail" });
     assert.equal(result.items?.find((i) => i.label === "Robots meta")?.status, "pass");
+  });
+
+  it("metatags lists duplicate robots metas combined, repeats dropped", async () => {
+    const blocked = await runAnalyzer("metatags", makeFetchResult(page(`<meta name="robots" content="index, follow"><meta name="robots" content="noindex">`)));
+    assert.deepEqual(blocked.items?.find((i) => i.label === "Robots meta"), { label: "Robots meta", value: "index, follow, noindex", status: "fail" });
+    const repeated = await runAnalyzer("metatags", makeFetchResult(page(`<meta name="robots" content="index, follow"><meta name="robots" content="index, follow">`)));
+    assert.deepEqual(repeated.items?.find((i) => i.label === "Robots meta"), { label: "Robots meta", value: "index, follow", status: "pass" });
   });
 });
 
